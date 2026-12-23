@@ -46,6 +46,16 @@ Technologien.
 - Server mit PHP (>=5) und MySQL
 - optional eine SD‑Karte für lokale Logdateien
 
+### Sicherheitshinweis
+
+Die aktuelle Arduino-Ethernet-Verbindung verwendet HTTP ohne Transportverschlüsselung.
+Netzwerkpasswörter werden deshalb nur in einem vertrauenswürdigen LAN verwendet
+und dürfen nicht als Schutz gegen Angreifer mit Zugriff auf das Netzwerk betrachtet
+werden. Das Formular zur Benennung eines Geräts bettet das Passwort nicht in die
+Arduino-Webseite oder Logs ein; es fragt es bei Bedarf separat ab. Für die API
+muss für jedes Netzwerk ein eigenes Passwort in der Serverkonfiguration hinterlegt
+werden; ohne Zuordnung werden Schreibanfragen abgewiesen.
+
 ###Technical structure
 
 ![technical structure](https://raw.githubusercontent.com/powtac/Autarc_LAN_User_Stats/master/autarc_lan_user_stats.png)

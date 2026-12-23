@@ -76,6 +76,9 @@ Socket-Nutzung und EEPROM-Writes gemeinsam zu berücksichtigen.
 - Pings und HTTP-Verbindungen benötigen feste Timeouts.
 - Daten für fehlgeschlagene Serverübertragungen dürfen nicht still verloren
   gehen; mindestens das vorhandene Offline-/Retry-Verhalten berücksichtigen.
+- Die aktuelle UNO/W5100-Verbindung verwendet unverschlüsseltes HTTP.
+  Netzwerkpasswörter dürfen nicht in Geräte-Webseiten oder Logs ausgegeben
+  werden; HTTP-Authentifizierung ist nur für vertrauenswürdige LANs geeignet.
 - PHP-Endpunkte mit den bestehenden Namens-, POST- und JSON-Konventionen
   erweitern.
 - Keine Zugangsdaten, privaten Datenbankwerte oder echte MAC-Adressen in

@@ -6,8 +6,9 @@ require_once dirname(__FILE__).'/config/config.php';
 require_once dirname(__FILE__).'/config/bootstrap.php';
 
 function require_network_password() {
+	$networkName = defined('NETWORK_NAME') ? NETWORK_NAME : null;
 	if (!network_password_is_valid(
-		isset($GLOBALS['NETWORK_NAME']) ? $GLOBALS['NETWORK_NAME'] : NETWORK_NAME,
+		$networkName,
 		isset($GLOBALS['JSON']->network_password) ? $GLOBALS['JSON']->network_password : null
 	)) {
 		header('HTTP/1.1 401 Unauthorized');
@@ -158,14 +159,14 @@ if (IS_POST AND IS_JSON AND preg_match('~/device/name~', URI)) {
 
 // Debug
 if (IS_GET AND preg_match('~/debug/requests~', URI)) {
-	echo '<pre>'.file_get_contents(AUTARC_TMP.'requests.txt');
+	header('HTTP/1.1 404 Not Found');
 	exit;
 }
 
 
 // Phpinfo
 if (IS_GET AND preg_match('~/debug/phpinfo~', URI)) {
-	phpinfo();
+	header('HTTP/1.1 404 Not Found');
 	exit;
 }
 
@@ -177,8 +178,6 @@ if (!headers_sent()) {
 
 
 // TODO display proper documentation
-$apis[] = 'GET /debug/phpinfo';
-$apis[] = 'GET /debug/requests';
 $apis[] = 'GET /network/[network_name]/device/[mac]/info';
 $apis[] = 'GET /networks/list';
 $apis[] = 'GET /stats/network/[network_name][/range]';

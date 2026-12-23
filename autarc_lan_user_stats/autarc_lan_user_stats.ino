@@ -633,9 +633,9 @@ void startConfiguration(void) {
       #endif
       GetString(NetworkPwd, sizeof(NetworkPwd));
       #ifdef INCREASE_LOG_SPEED
-        print_message_ln(NetworkPwd);
+        print_message_ln(F("Network password configured."));
       #else
-        LOG_PRINT_LN(NetworkPwd);
+        LOG_PRINT_LN(F("Network password configured."));
       #endif
     }
     else {
@@ -911,7 +911,6 @@ void getNetworkName(void) {
     char startJSON = 0;
     char varNameChar[7];
     char network_name[13] = "network_name";
-    char network_password[17] = "network_password";
     char startName = 0;
     char startVarValue = 0;
 
@@ -962,12 +961,6 @@ void getNetworkName(void) {
                   NetworkName[i + 1] = '\0';
                 }
               }
-              else if (compare_CharArray(varNameChar, network_password, sizeof(varNameChar), sizeof(network_password)) == 1) {
-                if (i < (sizeof(NetworkPwd) - 1)) {
-                  NetworkPwd[i] = tmpc;
-                  NetworkPwd[i + 1] = '\0';
-                }
-              }
               //Attention: If you add a var > 6 chars, you have to change the space of the char array!
               i++;
             }
@@ -980,8 +973,6 @@ void getNetworkName(void) {
     if (!client.connected()) {
       print_message(F("\n\n---\nYour account data:\n"));
       print_message(NetworkName);
-      print_message(newline);
-      print_message(NetworkPwd);
       print_message_ln(F("\n---\ndisconnecting."));
       client.stop();
     }
@@ -1396,9 +1387,7 @@ void ServerListen(void) {
           #endif
           serverClient.print(F("<script type='text/javascript'>$(document).ready(function() {$('#go').on('click', function() {var formData = '{\"network_name\": \""));
           serverClient.print(NetworkName);
-          serverClient.print(F("\",\"network_password\": \""));
-          serverClient.print(NetworkPwd);
-          serverClient.print(F("\",\"mac\": \""));
+          serverClient.print(F("\",\"network_password\": \"' + $('#network_password').val() + '\",\"mac\": \""));
           serverClient.print(mac_to_char(MACClient));
           serverClient.println(F("\",\"name\": \"' + $('#name').val() + '\"}';"));
           serverClient.println(F("$.ajax({type: 'POST',"));
@@ -1437,7 +1426,7 @@ void ServerListen(void) {
           serverClient.print(F(SERVER_DEVICE_STATS_URI3));
           serverClient.println(F("'>Go to the device statistic</a><br><br>"));
           
-          serverClient.print(F("</div><div><br><br><p>Enter a name for the device that is vistiting this page:<br><input id='name' type='text'></p><p>Network Name:<br><input type='text' value='"));
+          serverClient.print(F("</div><div><br><br><p>Enter a name for the device that is vistiting this page:<br><input id='name' type='text'></p><p>Network password:<br><input id='network_password' type='password' autocomplete='current-password'></p><p>Network Name:<br><input type='text' value='"));
           serverClient.print(NetworkName);
           serverClient.print(F("' readonly></p><p>MAC of Device:<br><input type='text' value='"));
           serverClient.print(mac_to_char(MACClient));

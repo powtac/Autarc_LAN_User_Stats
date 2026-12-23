@@ -28,15 +28,28 @@ function ip_format($ip) {
 }
 
 function network_password_is_valid($network_name, $password) {
-    if (!defined('NETWORK_PASSWORDS') || !is_array(NETWORK_PASSWORDS)) {
+    global $NETWORK_PASSWORDS;
+
+    if (!is_string($network_name) ||
+        !isset($NETWORK_PASSWORDS) ||
+        !is_array($NETWORK_PASSWORDS) ||
+        !array_key_exists($network_name, $NETWORK_PASSWORDS)) {
         return false;
     }
-    if (!array_key_exists($network_name, NETWORK_PASSWORDS)) {
+
+    $expected = $NETWORK_PASSWORDS[$network_name];
+    if (!is_string($expected) || $expected === '' ||
+        !is_string($password) || $password === '' ||
+        strlen($expected) !== strlen($password)) {
         return false;
     }
-    return is_string($password) &&
-           $password !== '' &&
-           strcmp((string) NETWORK_PASSWORDS[$network_name], $password) === 0;
+
+    $difference = 0;
+    for ($i = 0; $i < strlen($expected); $i++) {
+        $difference |= ord($expected[$i]) ^ ord($password[$i]);
+    }
+
+    return $difference === 0;
 }
 
 
