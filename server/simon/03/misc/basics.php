@@ -82,6 +82,17 @@ function get_mac_vendor($mac) {
     return $vendor;
 }
 
+function normalize_device_name($name) {
+    if (!is_string($name)) {
+        return false;
+    }
+    $name = trim($name);
+    if ($name === '' || strlen($name) > 64) {
+        return false;
+    }
+    return $name;
+}
+
 
 function error($msg) {
     echo '<div style="border:1px solid red; color: red; margin: 5px; padding-left: 10px; border-radius: 3px">'.$msg.'</div>';
