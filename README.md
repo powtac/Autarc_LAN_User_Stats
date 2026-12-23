@@ -46,6 +46,18 @@ Technologien.
 - Server mit PHP (>=5) und MySQL
 - optional eine SD‑Karte für lokale Logdateien
 
+### Sicherheitshinweise
+
+Das Arduino-Ethernet verwendet derzeit HTTP ohne Transportverschlüsselung.
+Passwortgeschützte API-Aufrufe sind daher nur für vertrauenswürdige LANs geeignet.
+Für die moderne API muss der Server Netzwerkname und Arduino-Passwort in seiner
+lokalen Konfiguration zuordnen.
+
+Das veraltete Legacy-API (`server/index.php`) verlangt die Umgebungsvariable
+`AUTARC_LEGACY_AVR_PASSWORDS_JSON` mit einer JSON-Zuordnung von AVR-ID zu
+individuellem Passwort. Ohne diese Konfiguration werden Schreibzugriffe und
+geschützte Geräteansichten abgewiesen.
+
 ###Technical structure
 
 ![technical structure](https://raw.githubusercontent.com/powtac/Autarc_LAN_User_Stats/master/autarc_lan_user_stats.png)
