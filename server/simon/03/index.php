@@ -40,7 +40,13 @@ if (IS_POST AND IS_JSON AND preg_match('~/ping_result/add~', URI)) {
 // GET /network/[network_name]/device/[mac]/info
 if (IS_GET AND preg_match('~/network/.+/device/.+/info~', URI)) {
 	preg_match('~/device/(.+)/info~', URI, $matches);
-	$mac = $matches[1];
+	$mac = normalize_mac_address(urldecode($matches[1]));
+	if ($mac === false) {
+		header('HTTP/1.1 400 Bad Request');
+		header('Content-Type: application/json');
+		echo return_json(array('error' => 'Invalid MAC address'));
+		exit;
+	}
 	
 	$query = $DB->prepare('SELECT ip, mac, status, datetime FROM pings WHERE mac = ? AND network_name = ? ORDER BY datetime LIMIT 1');
 	$query->execute(array($mac, NETWORK_NAME));
@@ -55,7 +61,7 @@ if (IS_GET AND preg_match('~/network/.+/device/.+/info~', URI)) {
 	$result['mac_formated'] 			= mac_format($mac);
 	if (!empty($data1)) {
 		$result['status'] 				= $data1['status'];
-		$result['vendor'] 				= @file_get_contents('http://api.macvendors.com/' . urlencode($mac));
+		$result['vendor'] 				= get_mac_vendor($mac);
 		$result['last_seen_seconds'] 	= time() - strtotime($data1['datetime']);
 		$result['last_seen_timestamp']	= strtotime($data1['datetime']);
 		$result['last_seen_datetime'] 	= $data1['datetime'];

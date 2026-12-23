@@ -27,6 +27,61 @@ function ip_format($ip) {
 	return $ip;
 }
 
+function normalize_mac_address($mac) {
+    if (!is_string($mac)) {
+        return false;
+    }
+    $mac = strtoupper(trim($mac));
+    if (!preg_match('/^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$/', $mac)) {
+        return false;
+    }
+    return $mac;
+}
+
+function get_mac_vendor($mac) {
+    $mac = normalize_mac_address($mac);
+    if ($mac === false) {
+        return null;
+    }
+
+    $cacheKey = str_replace(':', '', $mac);
+    $cacheFile = AUTARC_TMP.'vendor-'.$cacheKey.'.txt';
+    $cacheLifetime = 30 * 24 * 60 * 60;
+
+    if (is_readable($cacheFile) &&
+        (time() - filemtime($cacheFile)) < $cacheLifetime) {
+        $cached = trim(file_get_contents($cacheFile));
+        return $cached === '' ? null : $cached;
+    }
+
+    $context = stream_context_create(array(
+        'http' => array(
+            'timeout' => 2,
+            'user_agent' => 'Autarc-LAN-User-Stats'
+        )
+    ));
+    $vendor = @file_get_contents(
+        'https://api.macvendors.com/' . rawurlencode($mac),
+        false,
+        $context
+    );
+
+    if ($vendor === false) {
+        return null;
+    }
+
+    $vendor = trim(preg_replace('/[\x00-\x1F\x7F]/', ' ', $vendor));
+    if ($vendor === '' || strlen($vendor) > 128) {
+        return null;
+    }
+
+    if (is_dir(AUTARC_TMP) && is_writable(AUTARC_TMP)) {
+        @file_put_contents($cacheFile, $vendor, LOCK_EX);
+    }
+
+    return $vendor;
+}
+
 
 function error($msg) {
     echo '<div style="border:1px solid red; color: red; margin: 5px; padding-left: 10px; border-radius: 3px">'.$msg.'</div>';
