@@ -38,6 +38,7 @@ void printConnectionDetails(void);
 void send_info_to_server_troublehandler(void);
 byte send_info_to_server_check_troubles(void);
 char send_info_to_server(void);
+char wait_for_http_response(EthernetClient &client);
 void ServerListenLoop(int count);
 void ServerListen(void);
 char filterDevice(void);
@@ -102,6 +103,7 @@ byte countOfflineDevices = 0;
 #define SERVER_DEVICE_STATS_URI3 "/info"
 #define SERVER_GET_ID_URI "/networks/list"
 #define SERVER_SET_NAME_URI "/device/name"
+#define SERVER_RESPONSE_TIMEOUT_MS 5000
 
 char VersionNR[] = "1.6";  //TODO: Automatically?
 #define MAX_DEVICES_INFO 5
@@ -1022,45 +1024,50 @@ char compare_CharArray(char *char1, char *char2, char sizechar1, char sizechar2)
 }
 
 char connect_getNetworkName(EthernetClient &client) {
-  if (client.connect(SERVER_URL, 80) == 1) {
-    print_message(F("Connected to HTTP Server"));
-    print_message_ln(SERVER_URL);
-
-    // Make a HTTP request:
-    client.print(F("GET "));
-    client.print(SERVER_PATH);
-    client.print(F(SERVER_GET_ID_URI)); // Just a dummy call?
-    client.println(F(" HTTP/1.1"));
-    client.print(F("Host: "));
-    client.println(SERVER_URL);
-    client.print(F("User-Agent: Autarc_LAN_User_Stats "));
-    client.println(VersionNR);
-    client.println(F("Connection: close"));
-    client.println(); // Important!
-    
-    print_message_ln(client.status());
-    //client.stop();
-    return 1;
-
+  byte maxAttempts = retryHost;
+  if (maxAttempts > 3) {
+    maxAttempts = 3;
   }
-  else {
+
+  for (byte attempt = 0; attempt <= maxAttempts; attempt++) {
+    if (client.connect(SERVER_URL, 80) == 1) {
+      print_message(F("Connected to HTTP Server"));
+      print_message_ln(SERVER_URL);
+
+      // Make a HTTP request:
+      client.print(F("GET "));
+      client.print(SERVER_PATH);
+      client.print(F(SERVER_GET_ID_URI));
+      client.println(F(" HTTP/1.1"));
+      client.print(F("Host: "));
+      client.println(SERVER_URL);
+      client.print(F("User-Agent: Autarc_LAN_User_Stats "));
+      client.println(VersionNR);
+      client.println(F("Connection: close"));
+      client.println();
+
+      print_message_ln(client.status());
+      if (wait_for_http_response(client) == 1) {
+        return 1;
+      }
+    }
+
     print_message_ln(F("NOT connected to HTTP Server\n"));
     print_message_ln(client.status());
     client.stop();
-    if (tries_getNetworkName < 2) {
-      tries_getNetworkName++;
+    if (attempt < maxAttempts) {
       #ifdef INCREASE_LOG_SPEED
         print_message_ln(F("Retry to connect..."));
       #else
         LOG_PRINT_LN(F("Retry to connect..."));
       #endif
-      connect_getNetworkName(client);
+      ServerListenLoop(4000);
     }
     else {
-      //Connection to server failed
       return 0;
     }
   }
+  return 0;
 }
 
 void startConnection(void) {
@@ -1137,7 +1144,41 @@ void printConnectionDetails(void) {
   #endif
 }
 
-void send_info_to_server_troublehandler(void) { 
+char wait_for_http_response(EthernetClient &client) {
+  unsigned long responseStart = millis();
+  char responseLine[48];
+  byte responseLength = 0;
+
+  while (millis() - responseStart < SERVER_RESPONSE_TIMEOUT_MS) {
+    if (client.available()) {
+      char responseChar = client.read();
+      if (responseChar == '\n' || responseChar == '\r') {
+        if (responseLength > 0) {
+          responseLine[responseLength] = '\0';
+          if (strstr(responseLine, " 200 ") != NULL ||
+              strstr(responseLine, " 200") != NULL ||
+              strstr(responseLine, " 204 ") != NULL ||
+              strstr(responseLine, " 204") != NULL) {
+            return 1;
+          }
+          break;
+        }
+      }
+      else if (responseLength < sizeof(responseLine) - 1) {
+        responseLine[responseLength++] = responseChar;
+      }
+    }
+
+    if (!client.connected() && !client.available()) {
+      break;
+    }
+    ServerListenLoop(1);
+  }
+
+  return 0;
+}
+
+void send_info_to_server_troublehandler(void) {
   send_info_to_server_check_troubles();
 }
 
@@ -1270,42 +1311,18 @@ char send_info_to_server(void) {
     client.println(); // Important!
     client.println(content_buffer);
 
-    unsigned long responseStart = millis();
-    char responseLine[48];
-    byte responseLength = 0;
-    boolean receivedSuccessResponse = false;
+    print_message(F("Ethernet Client status: "));
+    print_message_ln(client.status());
 
-    while (millis() - responseStart < 5000) {
-      if (client.available()) {
-        char responseChar = client.read();
-        if (responseChar == '\n' || responseChar == '\r') {
-          if (responseLength > 0) {
-            responseLine[responseLength] = '\0';
-            if (strstr(responseLine, " 200 ") != NULL ||
-                strstr(responseLine, " 200") != NULL) {
-              receivedSuccessResponse = true;
-            }
-            break;
-          }
-        }
-        else if (responseLength < sizeof(responseLine) - 1) {
-          responseLine[responseLength++] = responseChar;
-        }
-      }
-      if (!client.connected() && !client.available()) {
-        break;
-      }
-      ServerListenLoop(1);
-    }
-
-    client.stop();
-    if (receivedSuccessResponse) {
+    if (wait_for_http_response(client) == 1) {
       countOfflineDevices = 0;
       tries = 0;
+      client.stop();
       return 1;
     }
 
-    print_message_ln(F("HTTP Server did not return a successful response."));
+    print_message_ln(F("HTTP Server did not respond in time."));
+    client.stop();
   }
   else {
     print_message_ln(F("NOT connected to HTTP Server\n\n"));
