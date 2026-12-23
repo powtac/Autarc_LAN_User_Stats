@@ -2,6 +2,7 @@
 
 require_once dirname(__FILE__).'/basics.php';
 require_once dirname(__FILE__).'/mysql.php';
+require_once dirname(__FILE__).'/legacy_security.php';
 
 header('Content-Type: text/html; charset=utf-8');
 
@@ -29,33 +30,26 @@ $JSON = json_decode($body, true);
 
 $date = time();
 
+if (isset($_GET['getAVR_ID'])) {
+    header('HTTP/1.1 404 Not Found');
+    exit;
+}
+
 if (isset($_GET['AVR_ID'])) {
-    $GET_AVR_ID = mysql_real_escape_string($_GET['AVR_ID']);
+    $requestedAVRId = $_GET['AVR_ID'];
+    if (!legacy_avr_id_is_valid($requestedAVRId)) {
+        header('HTTP/1.1 400 Bad Request');
+        exit;
+    }
+    if (!isset($_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW']) ||
+        $_SERVER['PHP_AUTH_USER'] !== $requestedAVRId ||
+        !legacy_avr_password_is_valid($requestedAVRId, $_SERVER['PHP_AUTH_PW'])) {
+        header('WWW-Authenticate: Basic realm="Autarc LAN User Stats"');
+        header('HTTP/1.1 401 Unauthorized');
+        exit;
+    }
+    $GET_AVR_ID = mysql_real_escape_string($requestedAVRId);
 
-    /* Print the Online-List */
-	$output .= '<!--
-	Last Request:
-';
-	/* $output .= print_r (unserialize(file_get_contents("req.txt")), true); */
-
-	$output .= "____________Request______________";
-
-	$file = file("req.txt");
-	foreach($file AS $line)
-	{
-		$output .= print_r (unserialize($line), true);
-	}
-
-	$output .= "____________Body______________";
-
-	$file = file("body.txt");
-	foreach($file AS $line)
-	{
-		$output .= print_r (json_decode($line, true), true);
-	}
-
-
-	$output .= '-->';
         $output .= 'Folgende Ger&aumlte sind online: <br /><br />';
         $output .= '<table border="0" width="50%">';
         $output .= '<tr><th>IP</th><th>MAC</th><th>Offline seit</th><th>Letzte &Uumlberpr&uumlfung: </th></tr>';
@@ -63,7 +57,8 @@ if (isset($_GET['AVR_ID'])) {
         while ($row = mysql_fetch_assoc($online_list))
         {
             $timediff = $date - $row['time_offline'];
-            $output .= '<tr><td>'.$row['IP'].'</td><td><a href="http://www.coffer.com/mac_find/?string='.urlencode(mac_format($row['MAC'])).'" target="_blank">'.mac_format($row['MAC']).'</a></td><td>'.(date("j" , $timediff) - 1).' Tage '.(date("G" , $timediff) - 1).' h '.date("i" , $timediff).' min '.date("s" , $timediff)." sec</td><td>".date("Y-m-d - G:i" , $row['last_scan']).' Uhr</td></tr>';
+            $formattedMAC = legacy_html_escape(mac_format($row['MAC']));
+            $output .= '<tr><td>'.legacy_html_escape($row['IP']).'</td><td><a href="https://www.coffer.com/mac_find/?string='.urlencode(mac_format($row['MAC'])).'" target="_blank">'.$formattedMAC.'</a></td><td>'.(date("j" , $timediff) - 1).' Tage '.(date("G" , $timediff) - 1).' h '.date("i" , $timediff).' min '.date("s" , $timediff)." sec</td><td>".date("Y-m-d - G:i" , $row['last_scan']).' Uhr</td></tr>';
         }
         $output .= '</table>';
 	$output .= '<a href="https://github.com/powtac/Autarc_LAN_User_Stats/"><img style="position: absolute; top: 0; right: 0; border: 0;" src="https://camo.githubusercontent.com/a6677b08c955af8400f44c6298f40e7d19cc5b2d/68747470733a2f2f73332e616d617a6f6e6177732e636f6d2f6769746875622f726962626f6e732f666f726b6d655f72696768745f677261795f3664366436642e706e67" alt="Fork me on GitHub" data-canonical-src="https://s3.amazonaws.com/github/ribbons/forkme_right_gray_6d6d6d.png"></a>';
@@ -77,10 +72,26 @@ if (isset($_GET['AVR_ID'])) {
 else if (isset($JSON["AVR_ID"])) {
 	/* New online data */
 
-	$stored = false;
-	$AVR_ID = mysql_real_escape_string($JSON["AVR_ID"]);
-	$currIP = mysql_real_escape_string(htmlspecialchars($JSON["IP"], ENT_QUOTES));
-	$currMAC = mysql_real_escape_string(htmlspecialchars($JSON["MAC"], ENT_QUOTES));
+	$avrId = isset($JSON['AVR_ID']) ? $JSON['AVR_ID'] : null;
+	$avrPassword = isset($JSON['AVR_Password']) ? $JSON['AVR_Password'] : null;
+	$ip = isset($JSON['IP']) ? $JSON['IP'] : null;
+	$mac = isset($JSON['MAC']) ? $JSON['MAC'] : null;
+	if (!legacy_avr_password_is_valid($avrId, $avrPassword)) {
+		header('HTTP/1.1 401 Unauthorized');
+		header('Content-Type: application/json');
+		echo '{"error":"Unauthorized"}';
+		exit;
+	}
+	if (!is_string($ip) || filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false ||
+	    !is_string($mac) || preg_match('/\A(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\z/', $mac) !== 1) {
+		header('HTTP/1.1 400 Bad Request');
+		header('Content-Type: application/json');
+		echo '{"error":"Invalid IP or MAC address"}';
+		exit;
+	}
+	$AVR_ID = mysql_real_escape_string($avrId);
+	$currIP = mysql_real_escape_string($ip);
+	$currMAC = mysql_real_escape_string(strtoupper($mac));
 
 	$check_queryMACstored = mysql_query("SELECT id FROM Online_DB WHERE AVR_ID='".$AVR_ID."' AND MAC = '".$currMAC."' LIMIT 1");
 	if (mysql_num_rows($check_queryMACstored) == 0) {
@@ -104,19 +115,14 @@ else if (isset($JSON["AVR_ID"])) {
 	}
 }
 
-else if (isset($_GET["getAVR_ID"])) {
-	$getAVR_ID = mysql_real_escape_string($_GET["getAVR_ID"]);
-	if ($getAVR_ID == true) {
-		echo '{"AVRID": "srvID","AVRpsw": "srvPSW"}';
-	}
-}
 else {
     $output .= 'Bitte w&auml;hlen Sie eine AVR-ID aus:<br /><br />';
     $output .= '<form action="" method="GET" accept-charset="UTF-8"><select name="AVR_ID">';
         $AVR_list = mysql_query("SELECT AVR_ID FROM Online_DB GROUP BY AVR_ID");
         while ($row = mysql_fetch_assoc($AVR_list))
         {
-            $output .= '<option value="'.$row['AVR_ID'].'">&nbsp;'.$row['AVR_ID'].'&nbsp;</option>';
+            $safeAVRId = legacy_html_escape($row['AVR_ID']);
+            $output .= '<option value="'.$safeAVRId.'">&nbsp;'.$safeAVRId.'&nbsp;</option>';
         }
     $output .= '</select><br /><br /><input type="submit" name="cmdShow" value="Anzeigen"/></form>';
     $output .= '<a href="https://github.com/powtac/Autarc_LAN_User_Stats/"><img style="position: absolute; top: 0; right: 0; border: 0;" src="https://camo.githubusercontent.com/a6677b08c955af8400f44c6298f40e7d19cc5b2d/68747470733a2f2f73332e616d617a6f6e6177732e636f6d2f6769746875622f726962626f6e732f666f726b6d655f72696768745f677261795f3664366436642e706e67" alt="Fork me on GitHub" data-canonical-src="https://s3.amazonaws.com/github/ribbons/forkme_right_gray_6d6d6d.png"></a>';
@@ -129,13 +135,4 @@ else {
 
 
 
-/* Save this request */
-/* $fp = fopen("req.txt","w"); 	overwrite last request */
-$fp = fopen("req.txt", "a");
-fwrite($fp, serialize($_GET)."\r\n");
-fclose($fp);
-
-$fpb = fopen("body.txt", "a");
-fwrite($fpb, $body."\r\n");
-fclose($fpb);
 ?>
