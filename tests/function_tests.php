@@ -17,7 +17,7 @@ if (!file_exists($basics)) {
 }
 
 define('AUTARC_TMP', sys_get_temp_dir().'/');
-define('NETWORK_PASSWORDS', array('TestNetwork' => 'TestPassword'));
+$NETWORK_PASSWORDS = array('TestNetwork' => 'TestPassword');
 
 require $basics;
 
@@ -48,4 +48,12 @@ if (function_exists('network_password_is_valid')) {
         'Wrong network password is rejected');
     assertTrue(!network_password_is_valid('UnknownNetwork', 'TestPassword'),
         'Unknown networks are rejected');
+    $redacted = redact_sensitive_request_data(
+        '{"network_password":"TestPassword","network_name":"TestNetwork"}',
+        array('password' => 'TestPassword')
+    );
+    assertTrue(strpos($redacted['body'], 'TestPassword') === false &&
+               strpos($redacted['body'], '[redacted]') !== false &&
+               $redacted['params']['password'] === '[redacted]',
+        'Request logging redacts configured network passwords');
 }

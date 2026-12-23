@@ -52,6 +52,22 @@ function network_password_is_valid($network_name, $password) {
     return $difference === 0;
 }
 
+function redact_sensitive_request_data($body, $params) {
+    foreach ($params as $key => $value) {
+        if (preg_match('/password|passwd|token|secret/i', $key)) {
+            $params[$key] = '[redacted]';
+        }
+    }
+
+    $json = json_decode($body);
+    if (is_object($json) && property_exists($json, 'network_password')) {
+        $json->network_password = '[redacted]';
+        $body = json_encode($json);
+    }
+
+    return array('body' => $body, 'params' => $params);
+}
+
 
 function error($msg) {
     echo '<div style="border:1px solid red; color: red; margin: 5px; padding-left: 10px; border-radius: 3px">'.$msg.'</div>';
