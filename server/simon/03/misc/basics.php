@@ -27,6 +27,28 @@ function ip_format($ip) {
 	return $ip;
 }
 
+function normalize_mac_address($mac) {
+    if (!is_string($mac)) {
+        return false;
+    }
+    $mac = strtoupper(trim($mac));
+    if (!preg_match('/^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$/', $mac)) {
+        return false;
+    }
+    return $mac;
+}
+
+function normalize_device_name($name) {
+    if (!is_string($name)) {
+        return false;
+    }
+    $name = trim($name);
+    if ($name === '' || strlen($name) > 64) {
+        return false;
+    }
+    return $name;
+}
+
 
 function error($msg) {
     echo '<div style="border:1px solid red; color: red; margin: 5px; padding-left: 10px; border-radius: 3px">'.$msg.'</div>';
