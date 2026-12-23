@@ -1,6 +1,8 @@
 #include <SPI.h>
 #include <Ethernet.h>
 #include <EEPROM.h>
+#include <stdio.h>
+#include <string.h>
 // See https://github.com/BlakeFoster/Arduino-Ping/
 #include "ICMPPing.h"
 #include "default_config.h"
@@ -1136,11 +1138,21 @@ void printConnectionDetails(void) {
 }
 
 void send_info_to_server_troublehandler(void) { 
-  while (send_info_to_server_check_troubles() == 0) {}
+  send_info_to_server_check_troubles();
 }
 
 byte send_info_to_server_check_troubles(void) {
-  if (send_info_to_server() == 0) {
+  byte maxAttempts = retryHost;
+  if (maxAttempts > 3) {
+    maxAttempts = 3;
+  }
+
+  for (byte attempt = 0; attempt <= maxAttempts; attempt++) {
+    if (send_info_to_server() == 1) {
+      tries = 0;
+      return 1;
+    }
+
     //Connection to HTTP-Server failed -> ping gateway
     #ifdef INCREASE_LOG_SPEED
       print_message_ln(F("Connection to HTTP-Server failed"));
@@ -1156,7 +1168,6 @@ byte send_info_to_server_check_troubles(void) {
         LOG_PRINT_LN(F("HTTP-Server may be broken. Trying again in 5 seconds."));
       #endif
       ServerListenLoop(5000);
-      return 0;
     }
     else {
       // Gateway also not available -> Connection problem -> Try to reconnect
@@ -1167,14 +1178,12 @@ byte send_info_to_server_check_troubles(void) {
       #endif
       startConnection();
       printConnectionDetails();
-      //Reconnected. Try again to send info
-      return 0;
     }
   }
-  else {
-    //send_info_to_server succeded
-    return 1;
-  }
+
+  tries = 0;
+  print_message_ln(F("Server retry limit reached. Continuing with the next scan."));
+  return 0;
 }
 
 
@@ -1195,57 +1204,53 @@ char send_info_to_server(void) {
     print_message(SERVER_PATH);
     print_message_ln(SERVER_ADD_URI);
 
-//Prepare client_content_data to calculate length
-String content_buffer; //TODO: Check if strings are neccessary. Maybe useful at other parts?
-
-    content_buffer += ("{\"network_name\":\"");
-    content_buffer += (NetworkName);
-    content_buffer += ("\",\"online\":[");
-    if (countOfflineDevices != MAX_DEVICES_INFO) {
-      content_buffer += ("{\"ip\":\"");
-      content_buffer += (ip_to_char(currIP));
-      content_buffer += ("\",\"t\":");
-      
+// Prepare request JSON in a fixed-size buffer to avoid Arduino String heap fragmentation.
+    char content_buffer[256];
+    int content_position = snprintf(content_buffer, sizeof(content_buffer),
+                                     "{\"network_name\":\"%s\",\"online\":[", NetworkName);
+    if (content_position < 0) {
+      content_position = sizeof(content_buffer) - 1;
+    }
+    if (countOfflineDevices != MAX_DEVICES_INFO &&
+        content_position < (int)sizeof(content_buffer) - 1) {
       if ((millis() - timeDeviceFound) < 0) {
-        //consider overflow of time since arduino runs (afer ~50 days)
+        //consider overflow of time since arduino runs (after ~50 days)
         timeDifference = (millis() - timeDeviceFound + 4294967295 + 1) / 1000;
       }
       else {
         timeDifference = (millis() - timeDeviceFound) / 1000;
       }
-      content_buffer += (timeDifference);
-      
-      content_buffer += (",\"mac\":\"");
-      content_buffer += (mac_to_char(currMAC));
-      content_buffer += ("\"}");
+      content_position += snprintf(content_buffer + content_position,
+                                   sizeof(content_buffer) - content_position,
+                                   "{\"ip\":\"%s\",\"t\":%lu,\"mac\":\"%s\"}",
+                                   ip_to_char(currIP), timeDifference, mac_to_char(currMAC));
     }
-    content_buffer += ("],");
-    
-    content_buffer += ("\"offline\":[");
+
+    content_position += snprintf(content_buffer + content_position,
+                                 sizeof(content_buffer) - content_position,
+                                 "],\"offline\":[");
     byte tmpSendOffline;
-    for (tmpSendOffline = 0; tmpSendOffline < countOfflineDevices; tmpSendOffline++) {
+    for (tmpSendOffline = 0; tmpSendOffline < countOfflineDevices && content_position < (int)sizeof(content_buffer); tmpSendOffline++) {
       if (tmpSendOffline != 0) {
-        content_buffer += (",");
+        content_position += snprintf(content_buffer + content_position,
+                                     sizeof(content_buffer) - content_position,
+                                     ",");
       }
-      content_buffer += ("{\"ip\":\"");
-      content_buffer += (ip_to_char(offlineIP[tmpSendOffline]));
-      content_buffer += ("\",\"t\":");
-      
       if ((millis() - timeScanned[tmpSendOffline]) < 0) {
-        //consider overflow of time since arduino runs (afer ~50 days)
+        //consider overflow of time since arduino runs (after ~50 days)
         timeDifference = (millis() - timeScanned[tmpSendOffline] + 4294967295 + 1) / 1000;
       }
       else {
         timeDifference = (millis() - timeScanned[tmpSendOffline]) / 1000;
       }
-      content_buffer += (timeDifference);
-      content_buffer += ("}");
+      content_position += snprintf(content_buffer + content_position,
+                                   sizeof(content_buffer) - content_position,
+                                   "{\"ip\":\"%s\",\"t\":%lu}",
+                                   ip_to_char(offlineIP[tmpSendOffline]), timeDifference);
     }
-    content_buffer += ("]");
-    countOfflineDevices = 0;
-    
-    content_buffer += ("}");
-//END prepare client_content_data
+    content_position += snprintf(content_buffer + content_position,
+                                 sizeof(content_buffer) - content_position,
+                                 "]}");
     
     // Make a HTTP request:
     client.print(F("POST "));
@@ -1261,58 +1266,54 @@ String content_buffer; //TODO: Check if strings are neccessary. Maybe useful at 
     // client.println(F("Content-Type: application/x-www-form-urlencoded;"));
     client.println(F("Content-Type: application/json; charset=UTF-8"));
     client.print(F("Content-Length: "));
-    client.println(content_buffer.length());
+    client.println((unsigned int)strlen(content_buffer));
     client.println(); // Important!
     client.println(content_buffer);
-    delay(20);  //TODO:CHECK if it's neccessary
-    
 
-    print_message(F("Ethernet Client status: "));
-    print_message_ln(client.status()); // 23 Code together with HTTP Timeout: could mean no/wrong MAC for Shield is set!
-    
-    char tmpc;
-    // if there are incoming bytes available
-    // from the server, read them and print them:
-    #ifdef PRINT_SERVER_ANSWER    //TODO: Check if it works well without printing the answer
-      while (client.connected())
-      {
-        if (client.available()) {
-          tmpc = client.read();
-          //Todo: Change to print_message_ln() function
-          LOG_PRINT(tmpc);  //prints the servers answer //TODO Check if it's empty
-          if (tmpc == -1) {
+    unsigned long responseStart = millis();
+    char responseLine[48];
+    byte responseLength = 0;
+    boolean receivedSuccessResponse = false;
+
+    while (millis() - responseStart < 5000) {
+      if (client.available()) {
+        char responseChar = client.read();
+        if (responseChar == '\n' || responseChar == '\r') {
+          if (responseLength > 0) {
+            responseLine[responseLength] = '\0';
+            if (strstr(responseLine, " 200 ") != NULL ||
+                strstr(responseLine, " 200") != NULL) {
+              receivedSuccessResponse = true;
+            }
             break;
           }
         }
+        else if (responseLength < sizeof(responseLine) - 1) {
+          responseLine[responseLength++] = responseChar;
+        }
       }
-    #endif
-    // if the server disconnects, stop the client:
-    if (!client.connected()) {
-      client.stop();
+      if (!client.connected() && !client.available()) {
+        break;
+      }
+      ServerListenLoop(1);
     }
-    delay(10);
-    return 1;
+
+    client.stop();
+    if (receivedSuccessResponse) {
+      countOfflineDevices = 0;
+      tries = 0;
+      return 1;
+    }
+
+    print_message_ln(F("HTTP Server did not return a successful response."));
   }
   else {
     print_message_ln(F("NOT connected to HTTP Server\n\n"));
     print_message_ln(client.status());
     client.stop();
-    if (tries < retryHost) {
-      tries++;
-      #ifdef INCREASE_LOG_SPEED
-        print_message_ln(F("Retry to connect..."));
-      #else
-        LOG_PRINT_LN(F("Retry to connect..."));
-      #endif
-      ServerListenLoop(4000);
-      send_info_to_server();  //Todo: Maybe change this to save memory. Also we could get problems with the recursive function!
-    }
-    else {
-      //Connection to server failed
-      tries = 0;
-      return 0;
-    }
   }
+  tries++;
+  return 0;
 }
 
 void ServerListenLoop(int count) {
