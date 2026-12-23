@@ -27,6 +27,18 @@ function ip_format($ip) {
 	return $ip;
 }
 
+function network_password_is_valid($network_name, $password) {
+    if (!defined('NETWORK_PASSWORDS') || !is_array(NETWORK_PASSWORDS)) {
+        return false;
+    }
+    if (!array_key_exists($network_name, NETWORK_PASSWORDS)) {
+        return false;
+    }
+    return is_string($password) &&
+           $password !== '' &&
+           strcmp((string) NETWORK_PASSWORDS[$network_name], $password) === 0;
+}
+
 
 function error($msg) {
     echo '<div style="border:1px solid red; color: red; margin: 5px; padding-left: 10px; border-radius: 3px">'.$msg.'</div>';
