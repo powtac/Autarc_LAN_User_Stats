@@ -1,6 +1,8 @@
 #include <SPI.h>
 #include <Ethernet.h>
 #include <EEPROM.h>
+#include <stdio.h>
+#include <string.h>
 // See https://github.com/BlakeFoster/Arduino-Ping/
 #include "ICMPPing.h"
 #include "default_config.h"
@@ -1243,57 +1245,53 @@ char send_info_to_server(void) {
     print_message(SERVER_PATH);
     print_message_ln(SERVER_ADD_URI);
 
-//Prepare client_content_data to calculate length
-String content_buffer; //TODO: Check if strings are neccessary. Maybe useful at other parts?
-
-    content_buffer += ("{\"network_name\":\"");
-    content_buffer += (NetworkName);
-    content_buffer += ("\",\"online\":[");
-    if (countOfflineDevices != MAX_DEVICES_INFO) {
-      content_buffer += ("{\"ip\":\"");
-      content_buffer += (ip_to_char(currIP));
-      content_buffer += ("\",\"t\":");
-      
+// Prepare request JSON in a fixed-size buffer to avoid Arduino String heap fragmentation.
+    char content_buffer[256];
+    int content_position = snprintf(content_buffer, sizeof(content_buffer),
+                                     "{\"network_name\":\"%s\",\"online\":[", NetworkName);
+    if (content_position < 0) {
+      content_position = sizeof(content_buffer) - 1;
+    }
+    if (countOfflineDevices != MAX_DEVICES_INFO &&
+        content_position < (int)sizeof(content_buffer) - 1) {
       if ((millis() - timeDeviceFound) < 0) {
-        //consider overflow of time since arduino runs (afer ~50 days)
+        //consider overflow of time since arduino runs (after ~50 days)
         timeDifference = (millis() - timeDeviceFound + 4294967295 + 1) / 1000;
       }
       else {
         timeDifference = (millis() - timeDeviceFound) / 1000;
       }
-      content_buffer += (timeDifference);
-      
-      content_buffer += (",\"mac\":\"");
-      content_buffer += (mac_to_char(currMAC));
-      content_buffer += ("\"}");
+      content_position += snprintf(content_buffer + content_position,
+                                   sizeof(content_buffer) - content_position,
+                                   "{\"ip\":\"%s\",\"t\":%lu,\"mac\":\"%s\"}",
+                                   ip_to_char(currIP), timeDifference, mac_to_char(currMAC));
     }
-    content_buffer += ("],");
-    
-    content_buffer += ("\"offline\":[");
+
+    content_position += snprintf(content_buffer + content_position,
+                                 sizeof(content_buffer) - content_position,
+                                 "],\"offline\":[");
     byte tmpSendOffline;
-    for (tmpSendOffline = 0; tmpSendOffline < countOfflineDevices; tmpSendOffline++) {
+    for (tmpSendOffline = 0; tmpSendOffline < countOfflineDevices && content_position < (int)sizeof(content_buffer); tmpSendOffline++) {
       if (tmpSendOffline != 0) {
-        content_buffer += (",");
+        content_position += snprintf(content_buffer + content_position,
+                                     sizeof(content_buffer) - content_position,
+                                     ",");
       }
-      content_buffer += ("{\"ip\":\"");
-      content_buffer += (ip_to_char(offlineIP[tmpSendOffline]));
-      content_buffer += ("\",\"t\":");
-      
       if ((millis() - timeScanned[tmpSendOffline]) < 0) {
-        //consider overflow of time since arduino runs (afer ~50 days)
+        //consider overflow of time since arduino runs (after ~50 days)
         timeDifference = (millis() - timeScanned[tmpSendOffline] + 4294967295 + 1) / 1000;
       }
       else {
         timeDifference = (millis() - timeScanned[tmpSendOffline]) / 1000;
       }
-      content_buffer += (timeDifference);
-      content_buffer += ("}");
+      content_position += snprintf(content_buffer + content_position,
+                                   sizeof(content_buffer) - content_position,
+                                   "{\"ip\":\"%s\",\"t\":%lu}",
+                                   ip_to_char(offlineIP[tmpSendOffline]), timeDifference);
     }
-    content_buffer += ("]");
-    countOfflineDevices = 0;
-    
-    content_buffer += ("}");
-//END prepare client_content_data
+    content_position += snprintf(content_buffer + content_position,
+                                 sizeof(content_buffer) - content_position,
+                                 "]}");
     
     // Make a HTTP request:
     client.print(F("POST "));
@@ -1309,7 +1307,7 @@ String content_buffer; //TODO: Check if strings are neccessary. Maybe useful at 
     // client.println(F("Content-Type: application/x-www-form-urlencoded;"));
     client.println(F("Content-Type: application/json; charset=UTF-8"));
     client.print(F("Content-Length: "));
-    client.println(content_buffer.length());
+    client.println((unsigned int)strlen(content_buffer));
     client.println(); // Important!
     client.println(content_buffer);
 
