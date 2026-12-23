@@ -38,6 +38,50 @@ function normalize_mac_address($mac) {
     return $mac;
 }
 
+function get_mac_vendor($mac) {
+    $mac = normalize_mac_address($mac);
+    if ($mac === false) {
+        return null;
+    }
+
+    $cacheKey = str_replace(':', '', $mac);
+    $cacheFile = AUTARC_TMP.'vendor-'.$cacheKey.'.txt';
+    $cacheLifetime = 30 * 24 * 60 * 60;
+
+    if (is_readable($cacheFile) &&
+        (time() - filemtime($cacheFile)) < $cacheLifetime) {
+        $cached = trim(file_get_contents($cacheFile));
+        return $cached === '' ? null : $cached;
+    }
+
+    $context = stream_context_create(array(
+        'http' => array(
+            'timeout' => 2,
+            'user_agent' => 'Autarc-LAN-User-Stats'
+        )
+    ));
+    $vendor = @file_get_contents(
+        'https://api.macvendors.com/' . rawurlencode($mac),
+        false,
+        $context
+    );
+
+    if ($vendor === false) {
+        return null;
+    }
+
+    $vendor = trim(preg_replace('/[\x00-\x1F\x7F]/', ' ', $vendor));
+    if ($vendor === '' || strlen($vendor) > 128) {
+        return null;
+    }
+
+    if (is_dir(AUTARC_TMP) && is_writable(AUTARC_TMP)) {
+        @file_put_contents($cacheFile, $vendor, LOCK_EX);
+    }
+
+    return $vendor;
+}
+
 function normalize_device_name($name) {
     if (!is_string($name)) {
         return false;
