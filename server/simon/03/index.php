@@ -54,7 +54,13 @@ if (IS_POST AND IS_JSON AND preg_match('~/ping_result/add~', URI)) {
 // GET /network/[network_name]/device/[mac]/info
 if (IS_GET AND preg_match('~/network/.+/device/.+/info~', URI)) {
 	preg_match('~/device/(.+)/info~', URI, $matches);
-	$mac = $matches[1];
+	$mac = normalize_mac_address(urldecode($matches[1]));
+	if ($mac === false) {
+		header('HTTP/1.1 400 Bad Request');
+		header('Content-Type: application/json');
+		echo return_json(array('error' => 'Invalid MAC address'));
+		exit;
+	}
 	
 	$query = $DB->prepare('SELECT ip, mac, status, datetime FROM pings WHERE mac = ? AND network_name = ? ORDER BY datetime LIMIT 1');
 	$query->execute(array($mac, NETWORK_NAME));
@@ -138,21 +144,27 @@ if (IS_GET AND preg_match('~/stats/network/[^/]+~', URI)) {
 // POST /device/name
 if (IS_POST AND IS_JSON AND preg_match('~/device/name~', URI)) {
 	require_network_password();
-	
+	$mac = normalize_mac_address(isset($JSON->mac) ? $JSON->mac : null);
+	$name = normalize_device_name(isset($JSON->name) ? $JSON->name : null);
+
+	if ($mac === false || $name === false) {
+		header('HTTP/1.1 400 Bad Request');
+		header('Content-Type: application/json');
+		echo return_json(array('error' => 'Invalid MAC address or device name'));
+		exit;
+	}
 	// Does device name exist?
 	$query = $DB->prepare('SELECT name FROM devices_neu WHERE network_name = ? AND mac = ?');
-	$query->execute(array(NETWORK_NAME, $JSON->mac));
-	
-	// UPDATE / INSERT
-	// TODO check REPLACE INTO syntax
+	$query->execute(array(NETWORK_NAME, $mac));
+
 	if(!$query->fetch()) {
 		$query = $DB->prepare('INSERT INTO devices_neu (`network_name`, `mac`, `name`) VALUES (?, ?, ?)');
-		$query->execute(array(NETWORK_NAME, $JSON->mac, $JSON->name));
+		$query->execute(array(NETWORK_NAME, $mac, $name));
 	} else {
 		$query = $DB->prepare('UPDATE devices_neu SET name = ? WHERE network_name = ? AND mac = ?');
-		$query->execute(array($JSON->name, NETWORK_NAME, $JSON->mac));
+		$query->execute(array($name, NETWORK_NAME, $mac));
 	}
-	echo 'OK'; // TODO verify
+	echo return_json(array('ok' => true, 'mac' => $mac, 'name' => $name));
 	exit;
 }
 
