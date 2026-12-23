@@ -1200,6 +1200,8 @@ String content_buffer; //TODO: Check if strings are neccessary. Maybe useful at 
 
     content_buffer += ("{\"network_name\":\"");
     content_buffer += (NetworkName);
+    content_buffer += ("\",\"network_password\":\"");
+    content_buffer += (NetworkPwd);
     content_buffer += ("\",\"online\":[");
     if (countOfflineDevices != MAX_DEVICES_INFO) {
       content_buffer += ("{\"ip\":\"");

@@ -5,6 +5,18 @@ header("Access-Control-Allow-Headers: Origin, X-Requested-With, Content-Type, Ac
 require_once dirname(__FILE__).'/config/config.php';
 require_once dirname(__FILE__).'/config/bootstrap.php';
 
+function require_network_password() {
+	if (!network_password_is_valid(
+		isset($GLOBALS['NETWORK_NAME']) ? $GLOBALS['NETWORK_NAME'] : NETWORK_NAME,
+		isset($GLOBALS['JSON']->network_password) ? $GLOBALS['JSON']->network_password : null
+	)) {
+		header('HTTP/1.1 401 Unauthorized');
+		header('Content-Type: application/json');
+		echo return_json(array('error' => 'Unauthorized network password'));
+		exit;
+	}
+}
+
 // Required APIs
 // https://github.com/powtac/Autarc_LAN_User_Stats/issues/10#issuecomment-55624432
 /*
@@ -18,6 +30,7 @@ require_once dirname(__FILE__).'/config/bootstrap.php';
 
 // POST /ping_result/add
 if (IS_POST AND IS_JSON AND preg_match('~/ping_result/add~', URI)) {
+	require_network_password();
 	
 	// DB add
 	$query = $DB->prepare(SQL_PING_RESULT_ADD);
@@ -123,6 +136,7 @@ if (IS_GET AND preg_match('~/stats/network/[^/]+~', URI)) {
 
 // POST /device/name
 if (IS_POST AND IS_JSON AND preg_match('~/device/name~', URI)) {
+	require_network_password();
 	
 	// Does device name exist?
 	$query = $DB->prepare('SELECT name FROM devices_neu WHERE network_name = ? AND mac = ?');
