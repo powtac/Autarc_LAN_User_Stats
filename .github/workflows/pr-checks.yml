@@ -49,6 +49,9 @@ jobs:
           arduino-cli core update-index
           arduino-cli core install arduino:avr
 
+      - name: Install Ethernet library
+        run: arduino-cli lib install Ethernet
+
       - name: Compile UNO sketch
         run: |
           arduino-cli compile \
