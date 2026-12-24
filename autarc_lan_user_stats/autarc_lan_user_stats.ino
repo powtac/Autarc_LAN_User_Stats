@@ -35,7 +35,7 @@ void startConnection(void);
 char renewDHCP(void);
 void readConnectionValues(void);
 void printConnectionDetails(void);
-void send_info_to_server_troublehandler(void);
+byte send_info_to_server_troublehandler(void);
 byte send_info_to_server_check_troubles(void);
 char send_info_to_server(void);
 char wait_for_http_response(EthernetClient &client);
@@ -351,14 +351,26 @@ void loop() {
             else {
               print_message(F("No (pingable) device on IP "));
               print_message_ln(ip_to_char(currIP));
-              
-              offlineIP[countOfflineDevices][0] = currIP[0];
-              offlineIP[countOfflineDevices][1] = currIP[1];
-              offlineIP[countOfflineDevices][2] = currIP[2];
-              offlineIP[countOfflineDevices][3] = currIP[3];
-              timeScanned[countOfflineDevices] = millis();
-              countOfflineDevices++;
+
+              boolean offlineAdded = false;
               if (countOfflineDevices == MAX_DEVICES_INFO) {
+                send_info_to_server_troublehandler();
+              }
+
+              if (countOfflineDevices < MAX_DEVICES_INFO) {
+                offlineIP[countOfflineDevices][0] = currIP[0];
+                offlineIP[countOfflineDevices][1] = currIP[1];
+                offlineIP[countOfflineDevices][2] = currIP[2];
+                offlineIP[countOfflineDevices][3] = currIP[3];
+                timeScanned[countOfflineDevices] = millis();
+                countOfflineDevices++;
+                offlineAdded = true;
+              }
+              else {
+                print_message_ln(F("Offline batch is still pending; this IP cannot be buffered."));
+              }
+
+              if (offlineAdded && countOfflineDevices == MAX_DEVICES_INFO) {
                 //number of max offline devices reached -> send info to server
                 #ifdef INCREASE_LOG_SPEED
                   print_message_ln(F("Max offline devices reached. Sending devices to server."));
@@ -367,7 +379,6 @@ void loop() {
                 #endif
                 //"Normal" Device
                 send_info_to_server_troublehandler();
-                countOfflineDevices = 0;
               }
             }
           }
@@ -1178,8 +1189,8 @@ char wait_for_http_response(EthernetClient &client) {
   return 0;
 }
 
-void send_info_to_server_troublehandler(void) {
-  send_info_to_server_check_troubles();
+byte send_info_to_server_troublehandler(void) {
+  return send_info_to_server_check_troubles();
 }
 
 byte send_info_to_server_check_troubles(void) {
