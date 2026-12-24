@@ -50,25 +50,25 @@ if (IS_GET AND preg_match('~/network/.+/device/.+/info~', URI)) {
 	
 	$query = $DB->prepare('SELECT ip, mac, status, datetime FROM pings WHERE mac = ? AND network_name = ? ORDER BY datetime LIMIT 1');
 	$query->execute(array($mac, NETWORK_NAME));
-	$data1 = $query->fetch();
+	$latestPing = $query->fetch();
 	$query = $DB->prepare('SELECT name FROM devices_neu WHERE mac = ? AND network_name = ?');
 	$query->execute(array($mac, NETWORK_NAME));
-	$data2 = $query->fetch();
+	$deviceNameRecord = $query->fetch();
 
 	$result = array();
 	$result['network_name']				= NETWORK_NAME;
 	$result['mac'] 						= $mac;
 	$result['mac_formated'] 			= mac_format($mac);
-	if (!empty($data1)) {
-		$result['status'] 				= $data1['status'];
+	if (!empty($latestPing)) {
+		$result['status'] 				= $latestPing['status'];
 		$result['vendor'] 				= get_mac_vendor($mac);
-		$result['last_seen_seconds'] 	= time() - strtotime($data1['datetime']);
-		$result['last_seen_timestamp']	= strtotime($data1['datetime']);
-		$result['last_seen_datetime'] 	= $data1['datetime'];
+		$result['last_seen_seconds'] 	= time() - strtotime($latestPing['datetime']);
+		$result['last_seen_timestamp']	= strtotime($latestPing['datetime']);
+		$result['last_seen_datetime'] 	= $latestPing['datetime'];
 	}
 	$result['name_set'] 				= false;
-	if (!empty($data2) AND !empty($data2['name'])) {
-		$result['name'] 				= $data2['name'];
+	if (!empty($deviceNameRecord) AND !empty($deviceNameRecord['name'])) {
+		$result['name'] 				= $deviceNameRecord['name'];
 		$result['name_set'] 			= true;
 	}
 	
