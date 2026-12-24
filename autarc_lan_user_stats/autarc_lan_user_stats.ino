@@ -29,7 +29,7 @@ char return_ip_to_char[16];
 void readSubnettingIP(void);
 char tryDHCP(void);
 void getNetworkName(void);
-char compare_CharArray(char *char1, char *char2, char sizechar1, char sizechar2);
+char compare_CharArray(const char *firstString, const char *secondString, char firstLength, char secondLength);
 char connect_getNetworkName(EthernetClient &client);
 void startConnection(void);
 char renewDHCP(void);
@@ -90,8 +90,6 @@ void manualIPConfig(void);
 //________________________Global declarations______________________________
 const char string_format_ip[] = ", format \"000.111.222.333\": ";
 const char newline[] = "\n";
-byte tries = 0;
-byte tries_getNetworkName = 0;
 byte countOfflineDevices = 0;
 
 #define SERVER_URL "kolchose.org"
@@ -109,11 +107,11 @@ char VersionNR[] = "1.6";  //TODO: Automatically?
 #define MAX_DEVICES_INFO 5
 
 byte offlineIP[MAX_DEVICES_INFO][4];
-unsigned long timeScanned[MAX_DEVICES_INFO];
+unsigned long offlineScanTimes[MAX_DEVICES_INFO];
 
 byte currIP[4];
 byte currMAC[6];
-unsigned long timeDeviceFound;
+unsigned long onlineDeviceFoundAt;
 
 // Ping library configuration
 SOCKET pingSocket              = 0;
@@ -298,7 +296,7 @@ void loop() {
           else {
             //free, gateway or dnsSrv
             if (pingDevice() == 1) {
-              timeDeviceFound = millis();
+              onlineDeviceFoundAt = millis();
               if (filterResult == 0) {
                 //"Normal" Device
                 #ifdef INCREASE_LOG_SPEED
@@ -356,7 +354,7 @@ void loop() {
               offlineIP[countOfflineDevices][1] = currIP[1];
               offlineIP[countOfflineDevices][2] = currIP[2];
               offlineIP[countOfflineDevices][3] = currIP[3];
-              timeScanned[countOfflineDevices] = millis();
+              offlineScanTimes[countOfflineDevices] = millis();
               countOfflineDevices++;
               if (countOfflineDevices == MAX_DEVICES_INFO) {
                 //number of max offline devices reached -> send info to server
@@ -829,28 +827,28 @@ char tryDHCP(void) {
 }
 
 char filterDevice(void) {
-  char check_shield = 0;
-  char check_gateway = 0;
-  char check_dnsSrv = 0;
+  char boardIpOctetsMatched = 0;
+  char gatewayIpOctetsMatched = 0;
+  char dnsIpOctetsMatched = 0;
 
   for (char i = 3; i >= 0; i--) {
     if (currIP[i] == ip_shield[i]) {
-      check_shield++;
+      boardIpOctetsMatched++;
       if (currIP[i] == gateway[i]) {
-        check_gateway++;
+        gatewayIpOctetsMatched++;
       }
       if (currIP[i] == dnsSrv[i]) {
-        check_dnsSrv++;
+        dnsIpOctetsMatched++;
       }
     }
     else if (currIP[i] == gateway[i]) {
-      check_gateway++;
+      gatewayIpOctetsMatched++;
       if (currIP[i] == dnsSrv[i]) {
-        check_dnsSrv++;
+        dnsIpOctetsMatched++;
       }
     }
     else if (currIP[i] == dnsSrv[i]) {
-      check_dnsSrv++;
+      dnsIpOctetsMatched++;
     }
     else {
       return 0;
@@ -858,19 +856,19 @@ char filterDevice(void) {
     }
   }
 
-  char check_result = 0;
-  if (check_shield == 4) {
-    check_result++;
+  char deviceTypeCode = 0;
+  if (boardIpOctetsMatched == 4) {
+    deviceTypeCode++;
   }
   else {
-    if (check_gateway == 4) {
-      check_result += 2;
+    if (gatewayIpOctetsMatched == 4) {
+      deviceTypeCode += 2;
     }
-    if (check_dnsSrv == 4) {
-      check_result += 4;
+    if (dnsIpOctetsMatched == 4) {
+      deviceTypeCode += 4;
     }
   }
-  return check_result;
+  return deviceTypeCode;
 }
 
 char pingDevice(void) {
@@ -911,64 +909,64 @@ void getNetworkName(void) {
 
   if (connect_getNetworkName(client) == 1) {
     int i = 0;
-    char tmpc;
-    char startJSON = 0;
-    char varNameChar[7];
-    char network_name[13] = "network_name";
-    char network_password[17] = "network_password";
-    char startName = 0;
-    char startVarValue = 0;
+    char responseChar;
+    char insideJsonObject = 0;
+    char jsonKeyBuffer[7];
+    const char networkNameKey[] = "network_name";
+    const char networkPasswordKey[] = "network_password";
+    char insideQuotedString = 0;
+    char readingValue = 0;
 
     // if there are incoming bytes available
     // from the server, read them and print them:
     while (client.connected())
     {
       if (client.available()) {
-        tmpc = client.read();
+        responseChar = client.read();
 
-        if (tmpc == -1) {
+        if (responseChar == -1) {
           break;
         }
-        else if (startJSON == 0 && tmpc == '{') {
-          startJSON = 1;
+        else if (insideJsonObject == 0 && responseChar == '{') {
+          insideJsonObject = 1;
         }
-        else if (startJSON == 1 && tmpc == '}') {
-          startJSON = 0;
+        else if (insideJsonObject == 1 && responseChar == '}') {
+          insideJsonObject = 0;
         }
-        else if (startJSON == 1) {
-          if (tmpc == '"') {
-            if (startName == 0) {
-              startName = 1;
+        else if (insideJsonObject == 1) {
+          if (responseChar == '"') {
+            if (insideQuotedString == 0) {
+              insideQuotedString = 1;
               i = 0;
             }
             else {
-              startName = 0;
+              insideQuotedString = 0;
             }
           }
-          else if (startName == 0 && tmpc == ':') {
-            startVarValue = 1;
+          else if (insideQuotedString == 0 && responseChar == ':') {
+            readingValue = 1;
           }
-          else if (startName == 0 && tmpc == ',') {
-            startVarValue = 0;
+          else if (insideQuotedString == 0 && responseChar == ',') {
+            readingValue = 0;
           }
-          else if (startName == 1) {
-            if (startVarValue == 0) {
-              if (i < (sizeof(varNameChar) - 1)) {
-                varNameChar[i] = tmpc;
-                varNameChar[i + 1] = '\0';
+          else if (insideQuotedString == 1) {
+            if (readingValue == 0) {
+              if (i < (sizeof(jsonKeyBuffer) - 1)) {
+                jsonKeyBuffer[i] = responseChar;
+                jsonKeyBuffer[i + 1] = '\0';
                 i++;
               }
             }
             else {
-              if (compare_CharArray(varNameChar, network_name, sizeof(varNameChar), sizeof(network_name)) == 1) {
+              if (compare_CharArray(jsonKeyBuffer, networkNameKey, sizeof(jsonKeyBuffer), sizeof(networkNameKey)) == 1) {
                 if (i < (sizeof(NetworkName) - 1)) {
-                  NetworkName[i] = tmpc;
+                  NetworkName[i] = responseChar;
                   NetworkName[i + 1] = '\0';
                 }
               }
-              else if (compare_CharArray(varNameChar, network_password, sizeof(varNameChar), sizeof(network_password)) == 1) {
+              else if (compare_CharArray(jsonKeyBuffer, networkPasswordKey, sizeof(jsonKeyBuffer), sizeof(networkPasswordKey)) == 1) {
                 if (i < (sizeof(NetworkPwd) - 1)) {
-                  NetworkPwd[i] = tmpc;
+                  NetworkPwd[i] = responseChar;
                   NetworkPwd[i + 1] = '\0';
                 }
               }
@@ -1003,19 +1001,19 @@ void getNetworkName(void) {
 }
 
 //TODO: Change function to save memory
-char compare_CharArray(char *char1, char *char2, char sizechar1, char sizechar2) {
+char compare_CharArray(const char *firstString, const char *secondString, char firstLength, char secondLength) {
   for (byte i = 0; ; i++) {
-    if (i >= sizechar1 || i >= sizechar2) {
+    if (i >= firstLength || i >= secondLength) {
       return 0;
     }
     else {
-      if (char1[i] != char2[i]) {
+      if (firstString[i] != secondString[i]) {
         return 0;
       }
-      if (char1[i] == '\0') {
+      if (firstString[i] == '\0') {
         break;
       }
-      else if (char2[i] == '\0') {
+      else if (secondString[i] == '\0') {
         break;
       }
     }
@@ -1190,7 +1188,6 @@ byte send_info_to_server_check_troubles(void) {
 
   for (byte attempt = 0; attempt <= maxAttempts; attempt++) {
     if (send_info_to_server() == 1) {
-      tries = 0;
       return 1;
     }
 
@@ -1222,7 +1219,6 @@ byte send_info_to_server_check_troubles(void) {
     }
   }
 
-  tries = 0;
   print_message_ln(F("Server retry limit reached. Continuing with the next scan."));
   return 0;
 }
@@ -1237,8 +1233,7 @@ char send_info_to_server(void) {
     LOG_PRINT_LN(freeRam());
   #endif
   if (client.connect(SERVER_URL, 80) == 1) {
-    tries = 0;
-    unsigned long timeDifference;
+    unsigned long secondsSinceDetection;
 
     print_message(F("Connected to HTTP Server "));
     print_message(SERVER_URL);
@@ -1254,40 +1249,40 @@ char send_info_to_server(void) {
     }
     if (countOfflineDevices != MAX_DEVICES_INFO &&
         content_position < (int)sizeof(content_buffer) - 1) {
-      if ((millis() - timeDeviceFound) < 0) {
+      if ((millis() - onlineDeviceFoundAt) < 0) {
         //consider overflow of time since arduino runs (after ~50 days)
-        timeDifference = (millis() - timeDeviceFound + 4294967295 + 1) / 1000;
+        secondsSinceDetection = (millis() - onlineDeviceFoundAt + 4294967295 + 1) / 1000;
       }
       else {
-        timeDifference = (millis() - timeDeviceFound) / 1000;
+        secondsSinceDetection = (millis() - onlineDeviceFoundAt) / 1000;
       }
       content_position += snprintf(content_buffer + content_position,
                                    sizeof(content_buffer) - content_position,
                                    "{\"ip\":\"%s\",\"t\":%lu,\"mac\":\"%s\"}",
-                                   ip_to_char(currIP), timeDifference, mac_to_char(currMAC));
+                                   ip_to_char(currIP), secondsSinceDetection, mac_to_char(currMAC));
     }
 
     content_position += snprintf(content_buffer + content_position,
                                  sizeof(content_buffer) - content_position,
                                  "],\"offline\":[");
-    byte tmpSendOffline;
-    for (tmpSendOffline = 0; tmpSendOffline < countOfflineDevices && content_position < (int)sizeof(content_buffer); tmpSendOffline++) {
-      if (tmpSendOffline != 0) {
+    byte offlineIndex;
+    for (offlineIndex = 0; offlineIndex < countOfflineDevices && content_position < (int)sizeof(content_buffer); offlineIndex++) {
+      if (offlineIndex != 0) {
         content_position += snprintf(content_buffer + content_position,
                                      sizeof(content_buffer) - content_position,
                                      ",");
       }
-      if ((millis() - timeScanned[tmpSendOffline]) < 0) {
+      if ((millis() - offlineScanTimes[offlineIndex]) < 0) {
         //consider overflow of time since arduino runs (after ~50 days)
-        timeDifference = (millis() - timeScanned[tmpSendOffline] + 4294967295 + 1) / 1000;
+        secondsSinceDetection = (millis() - offlineScanTimes[offlineIndex] + 4294967295 + 1) / 1000;
       }
       else {
-        timeDifference = (millis() - timeScanned[tmpSendOffline]) / 1000;
+        secondsSinceDetection = (millis() - offlineScanTimes[offlineIndex]) / 1000;
       }
       content_position += snprintf(content_buffer + content_position,
                                    sizeof(content_buffer) - content_position,
                                    "{\"ip\":\"%s\",\"t\":%lu}",
-                                   ip_to_char(offlineIP[tmpSendOffline]), timeDifference);
+                                   ip_to_char(offlineIP[offlineIndex]), secondsSinceDetection);
     }
     content_position += snprintf(content_buffer + content_position,
                                  sizeof(content_buffer) - content_position,
@@ -1316,7 +1311,6 @@ char send_info_to_server(void) {
 
     if (wait_for_http_response(client) == 1) {
       countOfflineDevices = 0;
-      tries = 0;
       client.stop();
       return 1;
     }
@@ -1329,7 +1323,6 @@ char send_info_to_server(void) {
     print_message_ln(client.status());
     client.stop();
   }
-  tries++;
   return 0;
 }
 
