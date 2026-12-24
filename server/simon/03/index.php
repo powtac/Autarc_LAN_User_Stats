@@ -5,6 +5,19 @@ header("Access-Control-Allow-Headers: Origin, X-Requested-With, Content-Type, Ac
 require_once dirname(__FILE__).'/config/config.php';
 require_once dirname(__FILE__).'/config/bootstrap.php';
 
+function require_network_password() {
+	$networkName = defined('NETWORK_NAME') ? NETWORK_NAME : null;
+	if (!network_password_is_valid(
+		$networkName,
+		isset($GLOBALS['JSON']->network_password) ? $GLOBALS['JSON']->network_password : null
+	)) {
+		header('HTTP/1.1 401 Unauthorized');
+		header('Content-Type: application/json');
+		echo return_json(array('error' => 'Unauthorized network password'));
+		exit;
+	}
+}
+
 // Required APIs
 // https://github.com/powtac/Autarc_LAN_User_Stats/issues/10#issuecomment-55624432
 /*
@@ -18,6 +31,7 @@ require_once dirname(__FILE__).'/config/bootstrap.php';
 
 // POST /ping_result/add
 if (IS_POST AND IS_JSON AND preg_match('~/ping_result/add~', URI)) {
+	require_network_password();
 	
 	// DB add
 	$query = $DB->prepare(SQL_PING_RESULT_ADD);
@@ -129,6 +143,7 @@ if (IS_GET AND preg_match('~/stats/network/[^/]+~', URI)) {
 
 // POST /device/name
 if (IS_POST AND IS_JSON AND preg_match('~/device/name~', URI)) {
+	require_network_password();
 	$mac = normalize_mac_address(isset($JSON->mac) ? $JSON->mac : null);
 	$name = normalize_device_name(isset($JSON->name) ? $JSON->name : null);
 
@@ -138,7 +153,6 @@ if (IS_POST AND IS_JSON AND preg_match('~/device/name~', URI)) {
 		echo return_json(array('error' => 'Invalid MAC address or device name'));
 		exit;
 	}
-
 	// Does device name exist?
 	$query = $DB->prepare('SELECT name FROM devices_neu WHERE network_name = ? AND mac = ?');
 	$query->execute(array(NETWORK_NAME, $mac));
@@ -157,14 +171,14 @@ if (IS_POST AND IS_JSON AND preg_match('~/device/name~', URI)) {
 
 // Debug
 if (IS_GET AND preg_match('~/debug/requests~', URI)) {
-	echo '<pre>'.file_get_contents(AUTARC_TMP.'requests.txt');
+	header('HTTP/1.1 404 Not Found');
 	exit;
 }
 
 
 // Phpinfo
 if (IS_GET AND preg_match('~/debug/phpinfo~', URI)) {
-	phpinfo();
+	header('HTTP/1.1 404 Not Found');
 	exit;
 }
 
@@ -176,8 +190,6 @@ if (!headers_sent()) {
 
 
 // TODO display proper documentation
-$apis[] = 'GET /debug/phpinfo';
-$apis[] = 'GET /debug/requests';
 $apis[] = 'GET /network/[network_name]/device/[mac]/info';
 $apis[] = 'GET /networks/list';
 $apis[] = 'GET /stats/network/[network_name][/range]';

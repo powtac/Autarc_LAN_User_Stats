@@ -69,6 +69,8 @@ if (IS_JSON AND IS_POST) {
 
 if (LOG_ALL) {
 	try {
+		$loggedRequest = redact_sensitive_request_data(BODY, $_REQUEST);
+
 		if (isset($_SERVER['HTTP_USER_AGENT'])) {
 			$ua = $_SERVER['HTTP_USER_AGENT'];
 		} else {
@@ -79,9 +81,9 @@ if (LOG_ALL) {
 			"-------------------\n".
 			date('d.m.Y H:i:s').' '.HTTP_TYPE.' '.URI."\n".
 			'User-Agent: '.@$ua."\n".
-			'Params: '.var_export($_REQUEST, 1)."\n".
+			'Params: '.var_export($loggedRequest['params'], 1)."\n".
 			'JSON correct: '.var_export(IS_JSON, 1)."\n".
-			'Body: '.BODY."\n\n",
+			'Body: '.$loggedRequest['body']."\n\n",
 			FILE_APPEND);
 	} catch (Exception $e) {
 		var_dump($e);
